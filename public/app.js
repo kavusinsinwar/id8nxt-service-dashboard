@@ -12,8 +12,25 @@ function query() {
   return p.toString() ? '?' + p : '';
 }
 
+/* ---------------- sparklines ---------------- */
+let sparkSeq=0;
+function sparkline(values,color){
+  if(!values||values.length<2) return '';
+  const W=220,H=38,min=Math.min(...values),max=Math.max(...values),span=(max-min)||1;
+  const pts=values.map((v,i)=>[ (i/(values.length-1))*W, H-4-((v-min)/span)*(H-10) ]);
+  const id='sg'+(++sparkSeq);
+  const area=`${smoothPath(pts)} L${W},${H} L0,${H} Z`;
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${color}" stop-opacity=".32"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${area}" fill="url(#${id})"/>
+    <path d="${smoothPath(pts)}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="${pts[pts.length-1][0]}" cy="${pts[pts.length-1][1]}" r="3" fill="${color}"/></svg>`;
+}
+
 /* ---------------- KPI cards ---------------- */
-function renderKpis(totals, byService) {
+function renderKpis(totals, byService, points) {
   const worst = byService[0];
   const priciest = [...byService].sort((a, b) => b.costUsd - a.costUsd)[0];
   const cards = [
@@ -26,11 +43,17 @@ function renderKpis(totals, byService) {
     { label: 'Cost', value: money(totals.costUsd),
       hint: priciest ? `${priciest.service} is ${money(priciest.costUsd)} of it · $${totals.costPerMillionRequests} per 1M req` : '' },
   ];
-  $('kpis').innerHTML = cards.map((c) => `
+  const sparks=[
+    sparkline(points.map(p=>p.errorRatePct),'#fb7185'),
+    sparkline(points.map(p=>p.errors),'#fbbf24'),
+    sparkline(points.map(p=>p.avgDailyP95Ms||0),'#38bdf8'),
+    sparkline(points.map(p=>p.costUsd),'#a3e635')];
+  $('kpis').innerHTML = cards.map((c,i) => `
     <div class="kpi${c.alert ? ' alert' : ''}">
       <div class="kpi-label"><span class="dot"></span>${c.label}</div>
       <div class="kpi-value">${esc(c.value)}</div>
       <div class="kpi-hint">${esc(c.hint)}</div>
+      ${sparks[i]}
     </div>`).join('');
 }
 
@@ -89,9 +112,20 @@ function renderChart(points) {
     ? `<text class="chart-axis" x="${x(i)}" y="${H - 12}" text-anchor="middle">${p.date.slice(5)}</text>` : '').join('');
   const area = `${smoothPath(errPts)} L${x(points.length - 1).toFixed(1)},${pad.t + ih} L${x(0).toFixed(1)},${pad.t + ih} Z`;
 
+  const splitI = Math.floor(points.length/2);
+  const peakI = points.reduce((m,p,i)=>p.errorRatePct>points[m].errorRatePct?i:m,0);
+  const anno = points.length>6 ? `
+    <rect class="chart-shade" x="${x(splitI)}" y="${pad.t}" width="${x(points.length-1)-x(splitI)}" height="${ih}"/>
+    <line class="chart-split" x1="${x(splitI)}" x2="${x(splitI)}" y1="${pad.t}" y2="${pad.t+ih}"/>
+    <text class="chart-anno" x="${x(splitI)+10}" y="${pad.t+18}">SECOND HALF →</text>
+    <circle class="chart-peak" cx="${x(peakI)}" cy="${yErr(points[peakI].errorRatePct)}" r="5"/>
+    <text class="chart-peak-label" x="${Math.min(x(peakI),W-pad.r-118)}" y="${Math.max(yErr(points[peakI].errorRatePct)-14,16)}">peak ${points[peakI].errorRatePct}% · ${points[peakI].date.slice(5)}</text>` : '';
   wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily error rate and average daily p95 latency">
-    ${grid}
-    <path class="chart-area" d="${area}"/>
+    <defs><linearGradient id="errFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f43f5e" stop-opacity=".34"/><stop offset="1" stop-color="#f43f5e" stop-opacity="0"/>
+    </linearGradient></defs>
+    ${grid}${anno}
+    <path d="${area}" fill="url(#errFill)"/>
     <path class="chart-line-p95" d="${smoothPath(p95Pts)}"/>
     <path class="chart-line-err" d="${smoothPath(errPts)}"/>
     <line class="chart-crosshair" id="crosshair" y1="${pad.t}" y2="${pad.t + ih}"/>
@@ -160,6 +194,27 @@ function renderTable(byService) {
     : '<tr><td colspan="8">No services in the selected range.</td></tr>';
 }
 
+/* ---------------- service health rows ---------------- */
+async function renderHealth(byService){
+  const maxErr=Math.max(...byService.map(s=>s.errorRatePct),0.0001);
+  const series=await Promise.all(byService.map(s=>
+    fetch('/api/timeseries?service='+encodeURIComponent(s.service)).then(r=>r.json()).catch(()=>({points:[]}))));
+  $('health').innerHTML=byService.length?byService.map((s,i)=>{
+    const st=s.errorRatePct>=0.8?'bad':s.errorRatePct>=0.35?'warn':'ok';
+    const col=st==='bad'?'#fb7185':st==='warn'?'#fbbf24':'#34d399';
+    return `<div class="health-row">
+      <span class="status-dot ${st}"></span>
+      <div><div class="health-name">${esc(s.service)}${i===0?'<span class="badge">worst</span>':''}</div>
+        <div class="health-region">${esc(s.region)} · ${fmt(s.requests)} req</div></div>
+      <div class="health-metric"><div class="v">${s.errorRatePct}%</div><div class="k">Error rate</div>
+        <div class="err-bar"><i style="width:${Math.max(4,(s.errorRatePct/maxErr)*100).toFixed(1)}%"></i></div></div>
+      <div class="health-spark-wrap">${sparkline(series[i].points.map(p=>p.errorRatePct),col).replace('class="spark"','class="health-spark"')}</div>
+      <div class="health-metric health-p95"><div class="v">${s.avgDailyP95Ms}ms</div><div class="k">Avg daily p95</div></div>
+      <div class="health-metric health-cost"><div class="v">${money(s.costUsd)}</div><div class="k">Cost · $${s.costPerMillionRequests}/1M</div></div>
+    </div>`}).join('')
+    :'<p class="note">No services in the selected range.</p>';
+}
+
 /* ---------------- data flow (same endpoints as before) ---------------- */
 async function refresh() {
   const q = query();
@@ -167,9 +222,10 @@ async function refresh() {
     fetch('/api/summary' + q).then((r) => r.json()),
     fetch('/api/timeseries' + q).then((r) => r.json()),
   ]);
-  renderKpis(summary.totals, summary.byService);
+  renderKpis(summary.totals, summary.byService, series.points);
   renderChart(series.points);
   renderTable(summary.byService);
+  renderHealth(summary.byService);
 }
 
 async function init() {
@@ -187,6 +243,10 @@ async function init() {
   $('insight-text').innerHTML = esc(insight.headline)
     .replace(/^([a-z][a-z0-9-]*)/i, '<strong>$1</strong>')
     .replace(/([\d.]+%)/g, '<strong>$1</strong>');
+  const f=insight.findings&&insight.findings[0];
+  if(f) $('insight-stats').innerHTML=`
+    <div class="insight-stat"><div class="v">${f.firstHalf.errorRatePct}% <span class="arrow">→</span> ${f.secondHalf.errorRatePct}%</div><div class="k">${esc(f.service)} error rate · ${f.errorRateMultiple}×</div></div>
+    <div class="insight-stat"><div class="v">${f.firstHalf.avgDailyP95Ms}ms <span class="arrow">→</span> ${f.secondHalf.avgDailyP95Ms}ms</div><div class="k">${esc(f.service)} avg daily p95</div></div>`;
   $('issues').innerHTML = quality.issues.map((i) =>
     `<li><span><b>${esc(i.date)}</b> · <span class="mono">${esc(i.service)}</span> — ${esc(i.detail)}</span></li>`).join('');
   for (const id of ['service', 'from', 'to']) $(id).addEventListener('change', refresh);
