@@ -1,0 +1,1 @@
+{"description":"Morning ops brief: 30 days of service usage turned into decisions","engines":{"node":">=18"},"name":"id8nxt-service-usage-dashboard","private":true,"scripts":{"start":"node server.js","test":"node --test"},"version":"1.0.0"}
