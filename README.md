@@ -4,6 +4,12 @@ Thirty days of usage for eight services, turned into the page an operations
 lead opens first: what is getting worse, which service needs attention, and
 what it costs — with the data's rough edges shown, not hidden.
 
+![Dashboard hero with auto-insight and KPI cards](docs/dashboard-hero.png)
+
+![Error rate and latency by day, second half shaded](docs/dashboard-chart.png)
+
+![Service health ranked worst first](docs/dashboard-services.png)
+
 ## Run it
 
 ```bash
