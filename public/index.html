@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morning Ops Brief — Service Usage</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <div>
+    <p class="eyebrow">Operations · daily brief</p>
+    <h1>What needs attention today?</h1>
+    <p class="sub" id="range">Loading…</p>
+  </div>
+  <form id="filters">
+    <label>Service
+      <select id="service"><option value="all">All services</option></select>
+    </label>
+    <label>From <input type="date" id="from"></label>
+    <label>To <input type="date" id="to"></label>
+    <button type="button" id="reset">Reset</button>
+  </form>
+</header>
+
+<section class="insight" id="insight" aria-live="polite">Checking for deterioration…</section>
+
+<section class="kpis" id="kpis"></section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Error rate &amp; latency by day</h2>
+    <div class="legend"><span class="dot err"></span>Error rate %<span class="dot p95"></span>Avg daily p95 (ms)</div>
+  </div>
+  <div id="chart"></div>
+  <p class="note">Weekends dip in traffic; judge errors by rate, not raw count. Hover a point for the day's numbers.</p>
+</section>
+
+<section class="panel">
+  <h2>Services, worst error rate first</h2>
+  <div class="table-wrap"><table id="services">
+    <thead><tr>
+      <th>Service</th><th>Region</th><th>Requests</th><th>Error rate</th>
+      <th>Avg daily p95</th><th>Worst day p95</th><th>Cost</th><th>Cost / 1M req</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
+<section class="panel quality">
+  <h2>Data-quality notes</h2>
+  <p class="note">Rough edges found in the source file and how they were handled — nothing was silently invented or dropped.</p>
+  <ul id="issues"></ul>
+</section>
+
+<script src="/app.js"></script>
+</body>
+</html>
